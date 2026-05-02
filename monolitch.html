@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monolitch 4.8 | DUST MODAL</title>
+    <style>
+        :root { --bg: #0a0a0a; --panel: #141414; --text: #f0f0f0; --accent: #00ff95; --user: #1f1f1f; --danger: #ff3366; }
+        body { background: var(--bg); color: var(--text); font-family: 'Consolas', monospace; margin: 0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+        header { background: var(--panel); padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--accent); }
+        .stats { font-size: 10px; color: var(--accent); display: flex; gap: 15px; }
+        #chat { flex: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; gap: 10px; }
+        .msg { max-width: 85%; padding: 10px 15px; border-radius: 4px; border: 1px solid #333; animation: slideIn 0.2s ease-out; word-wrap: break-word; font-size: 14px; }
+        .user { align-self: flex-end; background: #004d3a; border-color: var(--accent); }
+        .bot { align-self: flex-start; background: var(--panel); }
+        .controls { background: var(--panel); padding: 10px; border-top: 1px solid #333; }
+        .input-group { display: flex; gap: 5px; margin-bottom: 8px; }
+        input { flex: 1; background: #000; border: 1px solid #444; color: var(--accent); padding: 12px; border-radius: 4px; outline: none; min-width: 0; font-family: inherit; }
+        .btn-group { display: flex; flex-wrap: wrap; gap: 4px; }
+    button { 
+    flex: 1 1 auto; background: #222; color: #fff; border: 1px solid #444; padding: 8px 5px; 
+    cursor: pointer; font-size: 9px; text-transform: uppercase; min-width: 65px; 
+    user-select: none;
+    /* ↓↓↓ Плавное затухание после отпускания ↓↓↓ */
+    transition: background 0.2s ease-out, color 0.2s ease-out, border-color 0.2s ease-out;
+}
+/* Мгновенная вспышка при нажатии */
+button:active { 
+    background: var(--accent); color: #000; border-color: var(--accent);
+    transition: none;
+}
+.btn-main { background: var(--accent); color: #000; font-weight: bold; flex: 0 0 auto; padding: 0 20px; }
+.btn-main:active { background: #00cc77; border-color: #00cc77; transition: none; }
+
+        @keyframes slideIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        .typing { color: var(--accent); font-style: italic; font-size: 11px; padding: 0 15px 5px; display: none; }
+        .mode-tag { font-size: 9px; padding: 2px 6px; background: #222; border: 1px solid #444; border-radius: 3px; }
+        .mode-tag.active { background: var(--accent); color: #000; border-color: var(--accent); }
+
+        /* ТОСТЫ */
+        .toast {
+            position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+            background: #1a1a1a; border: 1px solid var(--accent); color: var(--accent);
+            padding: 8px 20px; border-radius: 4px; font-size: 11px; z-index: 10000;
+            opacity: 0; animation: toastFly 2.5s ease-out forwards; pointer-events: none;
+        }
+        @keyframes toastFly {
+            0%   { opacity: 0; top: 30px; }
+            15%  { opacity: 1; top: 20px; }
+            70%  { opacity: 1; top: 20px; }
+            100% { opacity: 0; top: -10px; }
+        }
+
+        /* МОДАЛКА DUSTFILL */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.85); z-index: 9998;
+            display: flex; justify-content: center; align-items: center;
+            animation: fadeIn 0.2s ease-out;
+        }
+        .modal {
+            background: var(--panel); border: 1px solid var(--accent); border-radius: 6px;
+            width: 90%; max-width: 600px; max-height: 80vh; display: flex;
+            flex-direction: column; box-shadow: 0 0 20px rgba(0, 255, 149, 0.15);
+        }
+        .modal-header {
+            padding: 12px 16px; border-bottom: 1px solid #333;
+            display: flex; justify-content: space-between; align-items: center;
+            font-size: 14px; color: var(--accent);
+        }
+        .modal-body { padding: 16px; flex: 1; display: flex; flex-direction: column; gap: 10px; }
+        .modal-body textarea {
+            flex: 1; min-height: 200px; background: #000; border: 1px solid #444;
+            color: var(--text); padding: 12px; border-radius: 4px; outline: none;
+            font-family: inherit; font-size: 13px; resize: vertical;
+        }
+        .modal-body textarea:focus { border-color: var(--accent); }
+        .modal-footer {
+            padding: 12px 16px; border-top: 1px solid #333;
+            display: flex; gap: 8px; justify-content: flex-end;
+        }
+        .modal-footer button {
+            flex: 0 0 auto; padding: 10px 24px; font-size: 12px; font-weight: bold;
+        }
+        .btn-exec { background: var(--accent); color: #000; border: 1px solid var(--accent); }
+        .btn-exec:active { background: #00cc77; }
+        .btn-cancel { background: #222; color: var(--danger); border-color: var(--danger); }
+        .btn-cancel:active { background: var(--danger); color: #000; }
+        .modal-info { font-size: 10px; color: #888; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    </style>
+</head>
+<body>
+
+<header>
+    <div>MONOLITCH <span style="color:var(--accent)">4.8 DUST</span></div>
+    <div class="stats">
+        <span>DB: <span id="l-cnt">0</span></span>
+        <span>SIZE: <span id="s-val">BALANCED</span></span>
+        <span>MODE: <span id="m-val" class="mode-tag active">AUTO</span></span>
+    </div>
+</header>
+
+<div id="chat"></div>
+<div id="status" class="typing">Синхронизация...</div>
+
+<div class="controls">
+    <div class="input-group">
+        <input type="text" id="in" placeholder="Введите запрос или #пример" onkeydown="if(event.key==='Enter') handleSend()">
+        <button class="btn-main" onclick="handleSend()">EXEC</button>
+    </div>
+    <div class="btn-group">
+        <button onclick="openDustModal()" style="color:#ffcc00">DUSTFILL</button>
+        <button onclick="changeMode()">MODE</button>
+        <button onclick="changeSize()">SIZE</button>
+        <button onclick="exportDB()">SAVE</button>
+        <button onclick="document.getElementById('f-imp').click()">LOAD</button>
+        <button onclick="handleClear()">CLS DB</button>
+    </div>
+    <input type="file" id="f-imp" style="display:none" onchange="importDB(event)">
+</div>
+
+<!-- МОДАЛЬНОЕ ОКНО DUSTFILL -->
+<div id="dustModal" class="modal-overlay" style="display: none;">
+    <div class="modal">
+        <div class="modal-header">
+            <span>📡 DUSTFILL · ЗАГРУЗКА ЗНАНИЙ</span>
+            <span id="dustModeLabel" style="font-size:10px;">[AUTO]</span>
+        </div>
+        <div class="modal-body">
+            <textarea id="dustInput" placeholder="Вставь сюда любой текст...&#10;Статью, диалог, документацию.&#10;Монолит сам разберёт его на пары «вопрос → ответ»."></textarea>
+            <div class="modal-info">Режим: <span id="modalModeName">AUTO</span> | Можно вставить до 1500 символов</div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-cancel" onclick="closeDustModal()">ОТМЕНА</button>
+            <button class="btn-exec" id="dustExecBtn" onclick="executeDustFill()">СКОРМИТЬ</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- КОНФИГУРАЦИЯ ---
+    const API_URL = "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2";
+    const API_KEY = "hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"; // ТВОЙ КЛЮЧ ТУТ
+    const THRESHOLD = 0.75;
+    let responseSize = 1;
+    const sizeMap = [15, 40, 150];
+    const sizeNames = ['SHORT', 'BALANCED', 'MAX'];
+    let dustMode = 0;
+    const modeNames = ['AUTO', 'AI'];
+
+    // --- DB ENGINE (без изменений) ---
+    class MonolitchDB {
+        constructor() { this.db = null; }
+        async open() {
+            return new Promise(res => {
+                const req = indexedDB.open("MonolitchHybrid", 1);
+                req.onupgradeneeded = e => e.target.result.createObjectStore("memory", { keyPath: "id", autoIncrement: true });
+                req.onsuccess = e => { this.db = e.target.result; res(); };
+            });
+        }
+        async add(question, answer) {
+            const records = await this.getAll();
+            const exists = records.some(r => r.question === question.toLowerCase().trim());
+            if (!exists) {
+                const tx = this.db.transaction("memory", "readwrite");
+                tx.objectStore("memory").add({ question: question.toLowerCase().trim(), answer, w: 1 });
+                await new Promise(r => tx.oncomplete = r);
+                await updateCounter();
+            }
+        }
+        async getAll() {
+            return new Promise(res => {
+                this.db.transaction("memory", "readonly").objectStore("memory").getAll().onsuccess = e => res(e.target.result);
+            });
+        }
+        async clear() {
+            return new Promise(res => {
+                const tx = this.db.transaction("memory", "readwrite");
+                tx.objectStore("memory").clear();
+                tx.oncomplete = res;
+            });
+        }
+    }
+
+    const db = new MonolitchDB();
+    (async () => { await db.open(); updateCounter(); addMsg("Гибридное ядро 4.8 запущено. Жду команду.", "bot"); })();
+
+    async function updateCounter() {
+        const recs = await db.getAll();
+        document.getElementById('l-cnt').innerText = recs.length;
+    }
+
+    // --- ТОСТЫ ---
+    function toast(msg) {
+        const t = document.createElement('div');
+        t.className = 'toast';
+        t.innerText = msg;
+        document.body.appendChild(t);
+        setTimeout(() => t.remove(), 2600);
+    }
+
+    // --- МОДАЛКА DUSTFILL ---
+    function openDustModal() {
+        document.getElementById('dustModal').style.display = 'flex';
+        document.getElementById('dustInput').focus();
+        document.getElementById('modalModeName').innerText = modeNames[dustMode];
+        document.getElementById('dustModeLabel').innerText = `[${modeNames[dustMode]}]`;
+    }
+
+    function closeDustModal() {
+        document.getElementById('dustModal').style.display = 'none';
+        document.getElementById('dustInput').value = '';
+    }
+
+    // --- ВЫПОЛНЕНИЕ DUSTFILL ИЗ МОДАЛКИ ---
+    async function executeDustFill() {
+        const t = document.getElementById('dustInput').value.trim();
+        if (!t) {
+            toast('⚠️ Пустой текст. Вставь данные для обучения.');
+            return;
+        }
+
+        // Визуальная блокировка кнопки
+        const btn = document.getElementById('dustExecBtn');
+        btn.disabled = true;
+        btn.innerText = 'ОБРАБОТКА...';
+        
+        document.getElementById('status').style.display = 'block';
+        document.getElementById('status').innerText = dustMode === 0 ? 'Авто-парсинг...' : 'AI-парсинг...';
+
+        let count = 0;
+        let msg = '';
+
+        try {
+            if (dustMode === 0) {
+                count = await dustFillAuto(t);
+                msg = `АВТО-ПАРСЕР: загружено ${count} пар`;
+                if (count === 0) msg = '⚠️ Текст слишком короткий';
+            } else {
+                count = await dustFillAI(t);
+                msg = `AI-ПАРСЕР: извлечено ${count} пар`;
+            }
+        } catch(e) {
+            if (dustMode === 1) {
+                count = await dustFillAuto(t);
+                msg = `AI упал. АВТО: ${count} пар`;
+            } else {
+                msg = `Ошибка: ${e.message}`;
+            }
+        } finally {
+            document.getElementById('status').style.display = 'none';
+            document.getElementById('status').innerText = 'Синхронизация...';
+            await updateCounter();
+            toast(msg);
+            
+            // Закрываем модалку после выполнения
+            closeDustModal();
+            
+            // Восстанавливаем кнопку
+            btn.disabled = false;
+            btn.innerText = 'СКОРМИТЬ';
+        }
+    }
+
+    // --- ПАРСЕРЫ (логика без изменений) ---
+    async function dustFillAuto(t) {
+        const sentences = t.split(/[.!?]\s+/).filter(x => x.trim().length > 5);
+        if (sentences.length < 2) return 0;
+        let count = 0;
+        for (let i = 0; i < sentences.length - 1; i++) {
+            await db.add(sentences[i], sentences[i+1]);
+            count++;
+        }
+        if (sentences.length <= 6) {
+            for (let i = 0; i < sentences.length; i++) {
+                for (let j = i+1; j < sentences.length; j++) {
+                    await db.add(sentences[i], sentences[j]);
+                    count++;
+                }
+            }
+        }
+        const keywords = sentences.filter(s => s.length > 20);
+        for (let kw of keywords) {
+            const idx = sentences.indexOf(kw);
+            if (idx > 0) { await db.add(sentences[idx-1], kw); count++; }
+            if (idx < sentences.length-1) { await db.add(kw, sentences[idx+1]); count++; }
+        }
+        return count;
+    }
+
+    async function dustFillAI(t) {
+        const prompt = `Проанализируй текст и извлеки ВСЕ пары "вопрос → ответ".\n\nТекст: "${t.slice(0, 1500)}"\n\nВерни СТРОГО в JSON-формате без лишнего текста:\n[{"q": "вопрос1", "a": "ответ1"}, {"q": "вопрос2", "a": "ответ2"}]\n\nЕсли явных вопросов нет — создай их сам на основе фактов из текста.`;
+        const raw = await askAI(prompt);
+        const jsonStr = raw.match(/\[[\s\S]*\]/);
+        if (!jsonStr) throw new Error("Не удалось извлечь JSON");
+        const pairs = JSON.parse(jsonStr[0]);
+        let count = 0;
+        for (let pair of pairs) {
+            if (pair.q && pair.a) {
+                await db.add(pair.q, pair.a);
+                count++;
+            }
+        }
+        return count;
+    }
+
+    // --- ОСНОВНЫЕ ФУНКЦИИ ---
+    async function handleSend() {
+        const input = document.getElementById('in');
+        const val = input.value.trim();
+        if (!val) return;
+        addMsg(val, 'user');
+        input.value = '';
+        if (val.startsWith('#')) {
+            addMsg("[CALC]: " + val.slice(1) + " = " + safeEval(val.slice(1)), 'bot');
+            return;
+        }
+        document.getElementById('status').style.display = 'block';
+        try {
+            const records = await db.getAll();
+            let best = { score: 0, ans: "" };
+            const lowVal = val.toLowerCase();
+            for (let r of records) {
+                let s = getSimilarity(lowVal, r.question);
+                if (s > best.score) best = { score: s, ans: r.answer };
+            }
+            if (best.score >= THRESHOLD) {
+                addMsg(limitText(best.ans), 'bot');
+            } else {
+                const extAns = await askAI(val);
+                await db.add(val, extAns);
+                addMsg(limitText(extAns), 'bot');
+            }
+        } catch (e) {
+            addMsg("Ошибка системы: " + e.message, "bot");
+        } finally {
+            document.getElementById('status').style.display = 'none';
+        }
+    }
+
+    async function askAI(p) {
+        if (!API_KEY || API_KEY.includes('xxx')) return "Ошибка: API_KEY не найден.";
+        const res = await fetch(API_URL, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ inputs: `<s>[INST] ${p} [/INST]`, parameters: { max_new_tokens: 200 } })
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            return `API error ${res.status}: ${err.error || res.statusText}`;
+        }
+        const data = await res.json();
+        return data[0]?.generated_text?.split('[/INST]')[1]?.trim() || data[0]?.generated_text || "Пустой ответ";
+    }
+
+    // Вспомогательные функции
+    function getSimilarity(s1, s2) {
+        const w1 = s1.toLowerCase().match(/[a-zа-яё0-9]+/g) || [];
+        const w2 = s2.toLowerCase().match(/[a-zа-яё0-9]+/g) || [];
+        let matches = 0;
+        w1.forEach(w => { if(w2.includes(w)) matches++; });
+        const wordScore = (w1.length && w2.length) ? (matches / Math.max(w1.length, w2.length)) : 0;
+        const m = s1.length, n = s2.length;
+        const d = Array.from({length: m+1}, (_,i) => [i]);
+        for(let j=1; j<=n; j++) d[0][j] = j;
+        for(let i=1; i<=m; i++) {
+            for(let j=1; j<=n; j++) {
+                const cost = s1[i-1] === s2[j-1] ? 0 : 1;
+                d[i][j] = Math.min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+cost);
+            }
+        }
+        const levScore = 1 - d[m][n] / Math.max(m, n);
+        let coreMatch = false;
+        const longWords = w1.filter(w => w.length > 3);
+        if (longWords.length > 0) {
+            longWords.forEach(w => { if(w2.includes(w)) coreMatch = true; });
+            if (!coreMatch) return 0;
+        }
+        return Math.max(wordScore, levScore);
+    }
+
+    function safeEval(e) {
+        const sanitized = e.replace(/\^/g, '**').replace(/[^0-9+\-*/().%\s]/g, '');
+        if (!sanitized.trim()) return "Ошибка";
+        try { 
+            const result = new Function('return ' + sanitized)();
+            return (typeof result === 'number' && isFinite(result)) ? result : "Ошибка";
+        } catch { return "Ошибка"; }
+    }
+
+    function limitText(t) {
+        let w = t.split(' ');
+        return w.length > sizeMap[responseSize] ? w.slice(0, sizeMap[responseSize]).join(' ') + "..." : t;
+    }
+
+    function addMsg(t, type) {
+        const chat = document.getElementById('chat');
+        const d = document.createElement('div');
+        d.className = `msg ${type}`;
+        d.innerText = t;
+        chat.appendChild(d);
+        chat.scrollTop = chat.scrollHeight;
+    }
+
+    function changeMode() {
+        dustMode = (dustMode + 1) % 2;
+        const el = document.getElementById('m-val');
+        el.innerText = modeNames[dustMode];
+        el.className = 'mode-tag active';
+        toast(`Режим: ${modeNames[dustMode]}`);
+    }
+
+    function changeSize() {
+        responseSize = (responseSize + 1) % 3;
+        document.getElementById('s-val').innerText = sizeNames[responseSize];
+        toast(`Размер ответа: ${sizeNames[responseSize]}`);
+    }
+
+    async function handleClear() {
+        if (confirm("Снести всю память?")) { 
+            await db.clear(); 
+            updateCounter();
+            document.getElementById('chat').innerHTML = '';
+            addMsg("Память очищена. Ядро перезапущено.", "bot");
+            toast("Память очищена");
+        }
+    }
+
+    function exportDB() {
+        db.getAll().then(data => {
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], {type:"application/json"}));
+            a.download = "monolitch_hybrid.json"; a.click();
+            toast("База экспортирована");
+        });
+    }
+
+    function importDB(e) {
+        const r = new FileReader();
+        r.onload = async (ev) => {
+            const data = JSON.parse(ev.target.result);
+            const tx = db.db.transaction("memory", "readwrite");
+            const store = tx.objectStore("memory");
+            for (let item of data) {
+                const exists = await new Promise(res => {
+                    const getReq = store.get(item.question);
+                    getReq.onsuccess = () => res(getReq.result);
+                });
+                if (!exists) store.add({ question: item.question, answer: item.answer, w: 1 });
+            }
+            tx.oncomplete = () => {
+                toast("База импортирована");
+                setTimeout(() => location.reload(), 800);
+            };
+        };
+        r.readAsText(e.target.files[0]);
+    }
+
+    // Закрытие модалки по Escape
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeDustModal();
+    });
+</script>
+</body>
+</html>
